@@ -224,11 +224,50 @@ function livecrafts_change_create( $kind_name, $object_type, $object_id, $target
  * Create a new page/post. It is created at once as a WordPress draft (visitors cannot see drafts), recorded as a
  * draft change, and published on deploy. Discarding it moves it to the Trash.
  */
+/**
+ * Which post type a create request means.
+ *
+ * Accepts a post type NAME ("page", "post", "cc_case_study") or its REST base ("pages", "posts",
+ * "cc_case_study"), because the backend speaks REST bases. Custom Post Types are allowed as long as
+ * livecrafts_tracked_post_type() accepts them - the same gate the editing side already uses.
+ *
+ * An unknown type is an ERROR, never a page. Silently turning an unknown type into a page is how a
+ * "case study" used to end up as a stray page outside its archive.
+ */
+function livecrafts_resolve_post_type( $requested ) {
+	$requested = sanitize_key( (string) $requested );
+	if ( $requested === '' || $requested === 'page' || $requested === 'pages' ) return 'page';
+	if ( $requested === 'post' || $requested === 'posts' ) return 'post';
+
+	if ( post_type_exists( $requested ) && livecrafts_tracked_post_type( $requested ) ) return $requested;
+
+	foreach ( get_post_types( array(), 'objects' ) as $name => $obj ) {
+		$base = ! empty( $obj->rest_base ) ? $obj->rest_base : $name;
+		if ( $base === $requested && livecrafts_tracked_post_type( $name ) ) return $name;
+	}
+
+	return new WP_Error(
+		'livecrafts_unknown_post_type',
+		'This site has no content type "' . $requested . '" that Livecrafts can create. Ask for the list of content types first, and never create a page in its place.',
+		array( 'status' => 400 )
+	);
+}
+
+/** The capability needed to create items of a post type (falls back to the type's edit cap). */
+function livecrafts_post_type_create_cap( $type ) {
+	$obj = get_post_type_object( $type );
+	if ( ! $obj || ! isset( $obj->cap ) ) return 'edit_posts';
+	if ( ! empty( $obj->cap->create_posts ) ) return $obj->cap->create_posts;
+	return ! empty( $obj->cap->edit_posts ) ? $obj->cap->edit_posts : 'edit_posts';
+}
+
 function livecrafts_page_create( array $a, array $opts = array() ) {
 	$actor = isset( $opts['actor'] ) ? (int) $opts['actor'] : get_current_user_id();
-	$type  = isset( $a['type'] ) && $a['type'] === 'post' ? 'post' : 'page';
-	if ( ! current_user_can( $type === 'post' ? 'edit_posts' : 'edit_pages' ) || ! user_can( $actor, $type === 'post' ? 'edit_posts' : 'edit_pages' ) ) {
-		return new WP_Error( 'livecrafts_forbidden', 'You cannot create ' . $type . 's.', array( 'status' => 403 ) );
+	$type = livecrafts_resolve_post_type( isset( $a['type'] ) ? $a['type'] : 'page' );
+	if ( is_wp_error( $type ) ) return $type;
+	$cap = livecrafts_post_type_create_cap( $type );
+	if ( ! current_user_can( $cap ) || ! user_can( $actor, $cap ) ) {
+		return new WP_Error( 'livecrafts_forbidden', 'You cannot create items of type "' . $type . '".', array( 'status' => 403 ) );
 	}
 	$title = trim( sanitize_text_field( isset( $a['title'] ) ? (string) $a['title'] : '' ) );
 	if ( $title === '' ) return livecrafts_bad_value( 'A new page needs a title.' );
