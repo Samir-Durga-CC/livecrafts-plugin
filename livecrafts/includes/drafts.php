@@ -287,7 +287,7 @@ function livecrafts_page_create( array $a, array $opts = array() ) {
 	// discarding moves all of it to the Trash.
 	$image = isset( $a['featured_media'] ) ? absint( $a['featured_media'] ) : 0;
 	if ( $image && ! wp_attachment_is_image( $image ) ) return livecrafts_bad_value( 'The featured image is not an image from the Media Library.' );
-	$terms = $type === 'post' ? livecrafts_post_terms_prepare( $a, $actor ) : array();
+	$terms = livecrafts_post_terms_prepare( $a, $actor, $type ); // any type: its own taxonomies
 	if ( is_wp_error( $terms ) ) return $terms;
 	$description = isset( $a['meta_description'] ) ? livecrafts_seo_description_clean( $a['meta_description'] ) : '';
 
@@ -331,24 +331,58 @@ function livecrafts_is_new_draft_post( $post_id ) {
  * is only created when it is listed in $a['create_terms'] (the person agreed to add it). Otherwise nothing is
  * written and the error names what is missing. Returns array( taxonomy => resolved ) or WP_Error.
  */
-function livecrafts_post_terms_prepare( array $a, $actor ) {
+/**
+ * Which taxonomy each key in the request means, for one post type.
+ *
+ * "categories" / "tags" stay what they always were, so every existing caller keeps working. Beyond those, a
+ * post type's OWN taxonomies are addressed by their slug in $a['terms'] - e.g.
+ *   terms: { "case_study_category": ["Hackathon Products"] }
+ * A taxonomy that is not registered for this post type is refused: assigning a blog category to a case study
+ * would write a row WordPress never reads back.
+ */
+function livecrafts_terms_keys( array $a, $post_type ) {
+	$out = array();
+	$own = get_object_taxonomies( $post_type );
+	if ( isset( $a['categories'] ) && in_array( 'category', $own, true ) ) $out['category'] = (array) $a['categories'];
+	if ( isset( $a['tags'] ) && in_array( 'post_tag', $own, true ) ) $out['post_tag'] = (array) $a['tags'];
+	if ( isset( $a['terms'] ) && is_array( $a['terms'] ) ) {
+		foreach ( $a['terms'] as $tax => $names ) {
+			$tax = sanitize_key( (string) $tax );
+			if ( $tax === '' || ! taxonomy_exists( $tax ) ) {
+				return new WP_Error( 'livecrafts_no_taxonomy', 'This site has no taxonomy "' . $tax . '".', array( 'status' => 400 ) );
+			}
+			if ( ! in_array( $tax, $own, true ) ) {
+				return new WP_Error(
+					'livecrafts_wrong_taxonomy',
+					'"' . $tax . '" is not a taxonomy of ' . $post_type . '. It has: ' . ( $own ? implode( ', ', $own ) : 'none' ) . '.',
+					array( 'status' => 400 )
+				);
+			}
+			$out[ $tax ] = (array) $names;
+		}
+	}
+	return $out;
+}
+
+function livecrafts_post_terms_prepare( array $a, $actor, $post_type = 'post' ) {
+	$wanted = livecrafts_terms_keys( $a, $post_type );
+	if ( is_wp_error( $wanted ) ) return $wanted;
+
 	$may_create = array_map( 'mb_strtolower', array_map( 'trim', array_map( 'strval', isset( $a['create_terms'] ) ? (array) $a['create_terms'] : array() ) ) );
 	$missing    = array();
-	foreach ( array( 'category' => 'categories', 'post_tag' => 'tags' ) as $tax => $key ) {
-		if ( ! isset( $a[ $key ] ) ) continue;
-		foreach ( livecrafts_terms_missing( $tax, (array) $a[ $key ] ) as $name ) {
-			if ( ! in_array( mb_strtolower( $name ), $may_create, true ) ) $missing[ $key ][] = $name;
+	foreach ( $wanted as $tax => $names ) {
+		foreach ( livecrafts_terms_missing( $tax, $names ) as $name ) {
+			if ( ! in_array( mb_strtolower( $name ), $may_create, true ) ) $missing[ $tax ][] = $name;
 		}
 	}
 	if ( $missing ) {
 		$list = array();
-		foreach ( $missing as $key => $names ) $list[] = $key . ': ' . implode( ', ', $names );
+		foreach ( $missing as $tax => $names ) $list[] = $tax . ': ' . implode( ', ', $names );
 		return new WP_Error( 'livecrafts_new_terms', 'These do not exist on the site yet: ' . implode( '; ', $list ) . '. Ask the person whether to add them (then pass them in create_terms), or use existing ones.', array( 'status' => 409, 'missing' => $missing ) );
 	}
 	$terms = array();
-	foreach ( array( 'category' => 'categories', 'post_tag' => 'tags' ) as $tax => $key ) {
-		if ( ! isset( $a[ $key ] ) ) continue;
-		$r = livecrafts_terms_resolve( $tax, (array) $a[ $key ], $actor );
+	foreach ( $wanted as $tax => $names ) {
+		$r = livecrafts_terms_resolve( $tax, $names, $actor );
 		if ( is_wp_error( $r ) ) return $r;
 		$terms[ $tax ] = $r;
 	}
@@ -362,18 +396,22 @@ function livecrafts_post_terms_prepare( array $a, $actor ) {
 function livecrafts_post_terms_set( $post_id, array $a, array $opts = array() ) {
 	$actor = isset( $opts['actor'] ) ? (int) $opts['actor'] : get_current_user_id();
 	$post  = get_post( $post_id );
-	if ( ! $post || $post->post_type !== 'post' ) return new WP_Error( 'livecrafts_no_page', 'That blog post does not exist.', array( 'status' => 404 ) );
-	if ( ! current_user_can( 'edit_post', $post->ID ) || ! user_can( $actor, 'edit_post', $post->ID ) ) return new WP_Error( 'livecrafts_forbidden', 'You cannot edit this post.', array( 'status' => 403 ) );
+	if ( ! $post || ! livecrafts_tracked_post_type( $post->post_type ) ) return new WP_Error( 'livecrafts_no_page', 'That item does not exist.', array( 'status' => 404 ) );
+	if ( ! current_user_can( 'edit_post', $post->ID ) || ! user_can( $actor, 'edit_post', $post->ID ) ) return new WP_Error( 'livecrafts_forbidden', 'You cannot edit this item.', array( 'status' => 403 ) );
 	if ( ! livecrafts_is_new_draft_post( $post->ID ) ) {
-		return new WP_Error( 'livecrafts_published', 'Categories and tags can be changed here only for a new post that was not deployed yet. For this post change them in WP admin (Posts → Edit).', array( 'status' => 409 ) );
+		return new WP_Error( 'livecrafts_published', 'Terms can be changed here only for new content that was not deployed yet. For this item change them in WP admin.', array( 'status' => 409 ) );
 	}
-	$terms = livecrafts_post_terms_prepare( $a, $actor );
+	$terms = livecrafts_post_terms_prepare( $a, $actor, $post->post_type );
 	if ( is_wp_error( $terms ) ) return $terms;
 	livecrafts_writing( true );
 	foreach ( $terms as $tax => $r ) wp_set_object_terms( $post->ID, $r['ids'], $tax );
 	livecrafts_writing( false );
-	$out = array( 'ok' => true, 'id' => (int) $post->ID );
-	foreach ( $terms as $tax => $r ) $out[ $tax === 'category' ? 'categories' : 'tags' ] = $r['used'];
+	$out = array( 'ok' => true, 'id' => (int) $post->ID, 'type' => $post->post_type, 'terms' => array() );
+	foreach ( $terms as $tax => $r ) {
+		$out['terms'][ $tax ] = $r['used'];
+		if ( $tax === 'category' ) $out['categories'] = $r['used'];   // kept for the existing blog flow
+		if ( $tax === 'post_tag' ) $out['tags']       = $r['used'];
+	}
 	return $out;
 }
 
