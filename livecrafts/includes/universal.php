@@ -219,3 +219,35 @@ function livecrafts_kind_content_replace_prepare( $post_id, $target, $value, arr
 	return array( 'target' => 'content', 'after' => $clean, 'payload' => array( 'find' => mb_substr( $find, 0, 300 ), 'replace' => mb_substr( $replace, 0, 300 ), 'count' => empty( $value['all'] ) ? 1 : $count ),
 		'summary' => 'Content: ' . livecrafts_quote( wp_strip_all_tags( $find ) ) . ' → ' . livecrafts_quote( wp_strip_all_tags( $replace ) ) . ( ! empty( $value['all'] ) && $count > 1 ? ' (' . $count . ' times)' : '' ) );
 }
+
+/* ------------------------------------------------------------------ reading: GET /livecrafts/v1/meta */
+
+add_action( 'rest_api_init', function () {
+	register_rest_route( 'livecrafts/v1', '/meta', array( 'methods' => 'GET', 'callback' => 'livecrafts_rest_meta', 'permission_callback' => 'livecrafts_rest_permission' ) );
+} );
+
+/**
+ * The content meta of a post as editors see it (draft, default) or visitors do (live) - what meta.set / meta.patch
+ * change. ?key= returns one value in full (JSON values decoded, so paths for meta.patch can be read off it);
+ * without it, every key with a short preview of its value.
+ */
+function livecrafts_rest_meta( WP_REST_Request $req ) {
+	$id   = (int) $req->get_param( 'post' );
+	$view = $req->get_param( 'view' ) === 'live' ? 'live' : 'draft';
+	if ( ! $id || ! get_post( $id ) || ! current_user_can( 'edit_post', $id ) ) return new WP_Error( 'livecrafts_no_page', 'Unknown item, or you cannot edit it.', array( 'status' => 404 ) );
+	$data = $view === 'live' ? livecrafts_post_data( $id ) : livecrafts_draft_data( 'post', $id );
+	if ( is_wp_error( $data ) ) return $data;
+	$key = (string) $req->get_param( 'key' );
+	if ( $key !== '' ) {
+		if ( ! array_key_exists( $key, $data['meta'] ) ) return new WP_Error( 'livecrafts_no_meta', 'No meta "' . $key . '" on this item.', array( 'status' => 404 ) );
+		$v   = $data['meta'][ $key ];
+		$doc = livecrafts_meta_document( $v );
+		return array( 'ok' => true, 'post' => $id, 'view' => $view, 'key' => $key, 'type' => is_wp_error( $doc ) ? gettype( $v ) : $doc[1], 'value' => is_wp_error( $doc ) ? $v : $doc[0], 'protected' => livecrafts_meta_protected( $key ) ?: null );
+	}
+	$list = array();
+	foreach ( $data['meta'] as $k => $v ) {
+		$text   = is_scalar( $v ) ? (string) $v : wp_json_encode( $v );
+		$list[] = array( 'key' => $k, 'json' => ! is_wp_error( livecrafts_meta_document( $v ) ), 'bytes' => strlen( (string) $text ), 'preview' => mb_substr( (string) $text, 0, 160 ) );
+	}
+	return array( 'ok' => true, 'post' => $id, 'view' => $view, 'type' => get_post_type( $id ), 'meta' => $list );
+}
