@@ -118,14 +118,26 @@ function livecrafts_css_selector_clean( $s ) {
 	return $s;
 }
 
+/**
+ * Any CSS property may be set (including custom properties like --brand), except the few that run code. The value
+ * checks below are what keeps a rule safe; a fixed list of allowed properties only stopped legitimate layout work
+ * (flex, grid, overflow, position, transform ...).
+ */
+function livecrafts_css_prop_ok( $prop ) {
+	return (bool) preg_match( '/^(--[a-z0-9-]+|-?[a-z][a-z0-9-]*)$/', $prop ) && ! in_array( $prop, array( 'behavior', '-moz-binding' ), true );
+}
+
 /** One property value, checked. Returns the value or WP_Error. */
 function livecrafts_css_value_clean( $prop, $value ) {
 	$value = trim( (string) $value );
 	if ( strlen( $value ) > 200 ) return livecrafts_bad_value( 'The value for ' . $prop . ' is too long.' );
 	if ( preg_match( '/!\s*important/i', $value ) ) return livecrafts_bad_value( 'Do not use !important. Use a more specific selector instead.' );
 	if ( preg_match( '/[{};<>\\@]|\/\*|expression\s*\(|javascript:/i', $value ) ) return livecrafts_bad_value( 'The value for ' . $prop . ' contains characters that are not allowed.' );
-	if ( preg_match( '/url\(/i', $value ) && ( $prop !== 'background-image' || ! preg_match( '/^url\(\s*([\'"]?)(https?:\/\/|\/)[^\s\'")]+\1\s*\)$/i', $value ) ) ) {
-		return livecrafts_bad_value( 'Only background-image may use url(), with an http(s) or site-relative address.' );
+	if ( preg_match( '/url\(/i', $value ) ) { // any property may use url(), but only to an http(s) or site-relative address
+		preg_match_all( '/url\(\s*([\'"]?)([^\'")]*)\1\s*\)/i', $value, $urls );
+		if ( substr_count( strtolower( $value ), 'url(' ) !== count( $urls[2] ) || array_filter( $urls[2], function ( $u ) { return ! preg_match( '/^(https?:\/\/|\/)\S+$/i', $u ); } ) ) {
+			return livecrafts_bad_value( 'url() must point to an http(s) or site-relative address.' );
+		}
 	}
 	if ( $prop === 'animation-name' && ! in_array( $value, livecrafts_css_animation_names(), true ) ) {
 		return livecrafts_bad_value( 'animation-name must be one of: ' . implode( ', ', livecrafts_css_animation_names() ) . '.' );

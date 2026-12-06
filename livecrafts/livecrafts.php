@@ -29,6 +29,7 @@ require_once LIVECRAFTS_DIR . 'includes/divi.php';
 require_once LIVECRAFTS_DIR . 'includes/sections.php';
 require_once LIVECRAFTS_DIR . 'includes/lcs-edit.php';
 require_once LIVECRAFTS_DIR . 'includes/seo.php';
+require_once LIVECRAFTS_DIR . 'includes/universal.php';
 require_once LIVECRAFTS_DIR . 'includes/kinds.php';
 require_once LIVECRAFTS_DIR . 'includes/drafts.php';
 require_once LIVECRAFTS_DIR . 'includes/preview.php';

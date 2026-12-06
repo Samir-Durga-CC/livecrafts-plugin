@@ -28,6 +28,11 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 function livecrafts_kinds() {
+	return array_merge( livecrafts_builder_kinds(), livecrafts_universal_kinds() ); // universal.php: meta.set, meta.patch, content.replace
+}
+
+/** The kinds that know one source each (ACF, Elementor, blocks, Divi, CSS ...). */
+function livecrafts_builder_kinds() {
 	return array(
 		'post.field' => array(
 			'object'  => 'post',
@@ -395,7 +400,7 @@ function livecrafts_kind_css_rule_prepare( $object_id, $target, $value, array $d
 	$changed = array();
 	foreach ( $value['declarations'] as $prop => $v ) {
 		$prop = strtolower( trim( (string) $prop ) );
-		if ( ! in_array( $prop, livecrafts_css_props(), true ) ) return livecrafts_bad_value( 'The property "' . $prop . '" cannot be set by a style rule.' );
+		if ( ! livecrafts_css_prop_ok( $prop ) ) return livecrafts_bad_value( '"' . $prop . '" is not a CSS property name.' );
 		$v = trim( (string) $v );
 		if ( $v === '' ) { unset( $decl[ $prop ] ); $changed[] = $prop . ' (reset)'; continue; }
 		$clean = livecrafts_css_value_clean( $prop, $v );
