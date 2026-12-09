@@ -26,6 +26,9 @@ add_action( 'rest_api_init', function () {
 	$r( '/plugins/versions', 'GET', 'livecrafts_rest_plugin_versions' );
 	$r( '/plugins/update', 'POST', 'livecrafts_rest_plugin_update' );
 	$r( '/plugins/rollback', 'POST', 'livecrafts_rest_plugin_rollback' );
+	$r( '/plugins/install', 'POST', 'livecrafts_rest_plugin_install' );
+	$r( '/plugins/activate', 'POST', 'livecrafts_rest_plugin_activate' );
+	$r( '/plugins/deactivate', 'POST', 'livecrafts_rest_plugin_deactivate' );
 	$r( '/plugins/history', 'GET', 'livecrafts_rest_plugin_history' );
 } );
 
@@ -554,4 +557,89 @@ function livecrafts_plugin_update_step( WP_REST_Request $req, $step ) {
 			? sprintf( '%1$s updated to %2$s. Homepage and wp-admin load fine. Version %3$s is saved for rollback.', $name, $now ?: $to, $from )
 			: sprintf( '%1$s updated to %2$s, but the server could not load its own pages to check them - please open the site and look. Version %3$s is saved for rollback.', $name, $now ?: $to, $from ),
 	) );
+}
+
+// ------------------------------------------------------------------ install / activate / deactivate
+
+function livecrafts_rest_plugin_install( WP_REST_Request $req ) {
+	if ( ! current_user_can( 'install_plugins' ) ) return new WP_Error( 'lc_cap', 'You do not have permission to install plugins.', array( 'status' => 403 ) );
+	livecrafts_plugins_load_admin();
+	$mods = livecrafts_plugins_can_modify();
+	if ( is_wp_error( $mods ) ) return $mods;
+	$slug = sanitize_key( (string) $req->get_param( 'slug' ) );
+	if ( '' === $slug ) return new WP_Error( 'lc_slug', 'Provide a WordPress.org plugin slug (e.g. "classic-editor").', array( 'status' => 400 ) );
+	$activate = (bool) $req->get_param( 'activate' );
+	if ( $activate && ! current_user_can( 'activate_plugins' ) ) return new WP_Error( 'lc_cap', 'You do not have permission to activate plugins.', array( 'status' => 403 ) );
+
+	$lock = livecrafts_plugins_lock();
+	if ( is_wp_error( $lock ) ) return $lock;
+	@set_time_limit( 300 );
+	try {
+		$api = plugins_api( 'plugin_information', array( 'slug' => $slug, 'fields' => array( 'sections' => false, 'short_description' => false ) ) );
+		if ( is_wp_error( $api ) ) return new WP_Error( 'lc_wporg', 'Could not find "' . $slug . '" on WordPress.org: ' . $api->get_error_message(), array( 'status' => 404 ) );
+		$skin     = new Automatic_Upgrader_Skin();
+		$upgrader = new Plugin_Upgrader( $skin );
+		$res      = $upgrader->install( $api->download_link );
+		if ( is_wp_error( $res ) ) return $res;
+		if ( ! $res ) return new WP_Error( 'lc_install', 'Plugin installation failed.', array( 'status' => 500 ) );
+		$plugin = $upgrader->plugin_info();
+		if ( ! $plugin ) return new WP_Error( 'lc_install', 'Installed, but could not locate the plugin main file.', array( 'status' => 500 ) );
+		$data = get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin, false, false );
+		$name = wp_strip_all_tags( $data['Name'] ?: $slug );
+		$ver  = $data['Version'] ?? '';
+		$health = null;
+		if ( $activate ) {
+			$act = activate_plugin( $plugin );
+			if ( is_wp_error( $act ) ) return new WP_Error( 'lc_activate', 'Installed ' . $name . ', but activation failed: ' . $act->get_error_message(), array( 'status' => 500 ) );
+			$health = livecrafts_site_health();
+			if ( false === $health['ok'] ) {
+				deactivate_plugins( $plugin, true );
+				livecrafts_plugin_history_add( array( 'plugin' => $plugin, 'name' => $name, 'action' => 'install_deactivated', 'to' => $ver, 'result' => 'deactivated', 'note' => 'Site showed an error after activation; deactivated automatically.' ) );
+				return array( 'ok' => false, 'plugin' => $plugin, 'name' => $name, 'version' => $ver, 'active' => false, 'health' => $health,
+					'message' => sprintf( '%s %s was installed, but activating it broke the site, so it was deactivated automatically.', $name, $ver ) );
+			}
+		}
+		livecrafts_plugin_history_add( array( 'plugin' => $plugin, 'name' => $name, 'action' => 'install', 'to' => $ver, 'result' => 'ok', 'note' => $activate ? 'Installed and activated' : 'Installed (inactive)' ) );
+		return array( 'ok' => true, 'plugin' => $plugin, 'name' => $name, 'version' => $ver, 'active' => is_plugin_active( $plugin ), 'health' => $health,
+			'message' => sprintf( '%s %s installed%s.', $name, $ver, is_plugin_active( $plugin ) ? ' and activated' : ' (inactive)' ) );
+	} finally {
+		livecrafts_plugins_unlock();
+	}
+}
+
+function livecrafts_rest_plugin_activate( WP_REST_Request $req ) {
+	if ( ! current_user_can( 'activate_plugins' ) ) return new WP_Error( 'lc_cap', 'You do not have permission to activate plugins.', array( 'status' => 403 ) );
+	livecrafts_plugins_load_admin();
+	$plugin = livecrafts_plugins_valid( $req->get_param( 'plugin' ) );
+	if ( ! $plugin ) return new WP_Error( 'lc_plugin', 'Unknown plugin.', array( 'status' => 404 ) );
+	$data = get_plugins()[ $plugin ];
+	$name = wp_strip_all_tags( $data['Name'] );
+	if ( is_plugin_active( $plugin ) ) return array( 'ok' => true, 'plugin' => $plugin, 'name' => $name, 'active' => true, 'message' => $name . ' is already active.' );
+	$pre = livecrafts_site_health();
+	if ( false === $pre['ok'] ) return new WP_Error( 'lc_unhealthy', 'The site already shows an error page before activation. Fix that first.', array( 'status' => 409, 'health' => $pre ) );
+	$act = activate_plugin( $plugin );
+	if ( is_wp_error( $act ) ) return $act;
+	$health = livecrafts_site_health();
+	if ( false === $health['ok'] ) {
+		deactivate_plugins( $plugin, true );
+		livecrafts_plugin_history_add( array( 'plugin' => $plugin, 'name' => $name, 'action' => 'activate_reverted', 'result' => 'deactivated', 'note' => 'Site showed an error after activation; deactivated automatically.' ) );
+		return array( 'ok' => false, 'plugin' => $plugin, 'name' => $name, 'active' => false, 'health' => $health,
+			'message' => sprintf( 'Activating %s broke the site, so it was deactivated automatically.', $name ) );
+	}
+	livecrafts_plugin_history_add( array( 'plugin' => $plugin, 'name' => $name, 'action' => 'activate', 'result' => 'ok' ) );
+	return array( 'ok' => true, 'plugin' => $plugin, 'name' => $name, 'active' => true, 'health' => $health, 'message' => $name . ' activated.' );
+}
+
+function livecrafts_rest_plugin_deactivate( WP_REST_Request $req ) {
+	if ( ! current_user_can( 'activate_plugins' ) ) return new WP_Error( 'lc_cap', 'You do not have permission to deactivate plugins.', array( 'status' => 403 ) );
+	livecrafts_plugins_load_admin();
+	$plugin = livecrafts_plugins_valid( $req->get_param( 'plugin' ) );
+	if ( ! $plugin ) return new WP_Error( 'lc_plugin', 'Unknown plugin.', array( 'status' => 404 ) );
+	if ( $plugin === plugin_basename( LIVECRAFTS_FILE ) ) return new WP_Error( 'lc_self', 'Livecrafts cannot deactivate itself from here.', array( 'status' => 400 ) );
+	$data = get_plugins()[ $plugin ];
+	$name = wp_strip_all_tags( $data['Name'] );
+	if ( ! is_plugin_active( $plugin ) ) return array( 'ok' => true, 'plugin' => $plugin, 'name' => $name, 'active' => false, 'message' => $name . ' is already inactive.' );
+	deactivate_plugins( $plugin, true );
+	livecrafts_plugin_history_add( array( 'plugin' => $plugin, 'name' => $name, 'action' => 'deactivate', 'result' => 'ok' ) );
+	return array( 'ok' => true, 'plugin' => $plugin, 'name' => $name, 'active' => false, 'message' => $name . ' deactivated.' );
 }

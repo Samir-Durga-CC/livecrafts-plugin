@@ -204,6 +204,10 @@ function livecrafts_kind_meta_patch_prepare( $post_id, $target, $value, array $d
 	return array( 'target' => $target, 'after' => $after, 'payload' => array( 'ops' => $ops ), 'summary' => 'Meta ' . $target . ': ' . $paths . ( count( $ops ) > 4 ? ' …' : '' ) );
 }
 
+function livecrafts_substr( $s, $start, $len ) {
+	return function_exists( 'mb_substr' ) ? mb_substr( $s, $start, $len, 'UTF-8' ) : substr( $s, $start, $len );
+}
+
 function livecrafts_kind_content_replace_prepare( $post_id, $target, $value, array $draft ) {
 	if ( ! is_array( $value ) || ! isset( $value['find'] ) || ! array_key_exists( 'replace', $value ) ) return livecrafts_bad_value( 'Give {"find": "exact old text", "replace": "new text"} (add "all": true to change every occurrence).' );
 	$find    = (string) $value['find'];
@@ -216,7 +220,7 @@ function livecrafts_kind_content_replace_prepare( $post_id, $target, $value, arr
 	$new   = empty( $value['all'] ) ? substr_replace( $content, $replace, strpos( $content, $find ), strlen( $find ) ) : str_replace( $find, $replace, $content );
 	$clean = livecrafts_sanitize_post_field( 'post_content', $new, $post_id );
 	if ( $clean === $content ) return array( 'unchanged' => true, 'target' => 'content', 'after' => $clean, 'payload' => array(), 'summary' => '' );
-	return array( 'target' => 'content', 'after' => $clean, 'payload' => array( 'find' => mb_substr( $find, 0, 300 ), 'replace' => mb_substr( $replace, 0, 300 ), 'count' => empty( $value['all'] ) ? 1 : $count ),
+	return array( 'target' => 'content', 'after' => $clean, 'payload' => array( 'find' => livecrafts_substr( $find, 0, 300 ), 'replace' => livecrafts_substr( $replace, 0, 300 ), 'count' => empty( $value['all'] ) ? 1 : $count ),
 		'summary' => 'Content: ' . livecrafts_quote( wp_strip_all_tags( $find ) ) . ' → ' . livecrafts_quote( wp_strip_all_tags( $replace ) ) . ( ! empty( $value['all'] ) && $count > 1 ? ' (' . $count . ' times)' : '' ) );
 }
 
@@ -247,7 +251,7 @@ function livecrafts_rest_meta( WP_REST_Request $req ) {
 	$list = array();
 	foreach ( $data['meta'] as $k => $v ) {
 		$text   = is_scalar( $v ) ? (string) $v : wp_json_encode( $v );
-		$list[] = array( 'key' => $k, 'json' => ! is_wp_error( livecrafts_meta_document( $v ) ), 'bytes' => strlen( (string) $text ), 'preview' => mb_substr( (string) $text, 0, 160 ) );
+		$list[] = array( 'key' => $k, 'json' => ! is_wp_error( livecrafts_meta_document( $v ) ), 'bytes' => strlen( (string) $text ), 'preview' => livecrafts_substr( (string) $text, 0, 160 ) );
 	}
 	return array( 'ok' => true, 'post' => $id, 'view' => $view, 'type' => get_post_type( $id ), 'meta' => $list );
 }

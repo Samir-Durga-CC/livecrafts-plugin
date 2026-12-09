@@ -60,6 +60,11 @@ function livecrafts_writing( $on = null ) {
 /** Equal for our purposes: scalars compare as text ("12" = 12), arrays by content. */
 function livecrafts_same( $a, $b ) {
 	if ( ( is_scalar( $a ) || $a === null ) && ( is_scalar( $b ) || $b === null ) ) return (string) $a === (string) $b;
+	if ( is_array( $a ) && is_array( $b ) ) {
+		if ( count( $a ) !== count( $b ) || array_keys( $a ) !== array_keys( $b ) ) return false;
+		foreach ( $a as $k => $v ) if ( ! livecrafts_same( $v, $b[ $k ] ) ) return false;
+		return true;
+	}
 	return wp_json_encode( $a ) === wp_json_encode( $b );
 }
 
