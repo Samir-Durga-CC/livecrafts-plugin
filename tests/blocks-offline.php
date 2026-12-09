@@ -21,12 +21,12 @@ function livecrafts_quote( $v ) { return '"' . $v . '"'; }
 function wp_attachment_is_image() { return true; } function wp_get_attachment_url( $id ) { return "https://x.test/img$id.jpg"; } function get_post_meta() { return 'Alt'; }
 function get_attachment_link() { return ''; } function livecrafts_user_can_edit() { return false; }
 class WP_Block_Type_Registry { static function get_instance() { return new self; } function is_registered() { return true; } function get_registered() { return null; } }
-require "$wpinc/class-wp-block-parser-block.php";
-require "$wpinc/class-wp-block-parser-frame.php";
-require "$wpinc/class-wp-block-parser.php";
-foreach ( array( 'class-wp-html-attribute-token', 'class-wp-html-span', 'class-wp-html-text-replacement', 'class-wp-html-decoder', 'class-wp-html-tag-processor' ) as $f ) if ( file_exists( "$wpinc/html-api/$f.php" ) ) require "$wpinc/html-api/$f.php";
-// PHP 7.4 has no str_starts_with (WordPress adds it in compat.php, which this test does not load)
+// PHP 7.4 has no str_starts_with / str_ends_with / str_contains (WordPress adds them in compat.php, which this test does not load)
 if ( ! function_exists( 'str_starts_with' ) ) { function str_starts_with( $h, $n ) { return '' === $n || 0 === strncmp( (string) $h, $n, strlen( $n ) ); } }
+if ( ! function_exists( 'str_ends_with' ) ) { function str_ends_with( $h, $n ) { return '' === $n || substr( (string) $h, -strlen( $n ) ) === $n; } }
+if ( ! function_exists( 'str_contains' ) ) { function str_contains( $h, $n ) { return '' === $n || false !== strpos( (string) $h, $n ); } }
+foreach ( array( 'class-wp-html-attribute-token', 'class-wp-html-span', 'class-wp-html-text-replacement', 'class-wp-html-decoder', 'class-wp-html-tag-processor' ) as $f ) if ( file_exists( "$wpinc/html-api/$f.php" ) ) require "$wpinc/html-api/$f.php";
+foreach ( array( 'class-wp-block-processor-frame', 'class-wp-block-processor', 'class-wp-block-parser-block', 'class-wp-block-parser-frame', 'class-wp-block-parser' ) as $f ) if ( file_exists( "$wpinc/$f.php" ) ) require "$wpinc/$f.php";
 // the few functions of wp-includes/blocks.php we need
 function parse_blocks( $c ) { $p = new WP_Block_Parser(); return $p->parse( $c ); }
 function strip_core_block_namespace( $n = null ) { return is_string( $n ) && str_starts_with( $n, 'core/' ) ? substr( $n, 5 ) : $n; }
