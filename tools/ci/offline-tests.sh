@@ -6,7 +6,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 wp="${1:-}"
 fails=0
-for t in acf-rows elementor file-changes lcs-src access blocks; do
+for t in acf-rows elementor file-changes lcs-src access blocks build; do
   args=(); [ "$t" = blocks ] && args=("$wp")
   echo "::group::$t"
   out=$(php "tests/$t-offline.php" "${args[@]}" 2>&1); code=$?

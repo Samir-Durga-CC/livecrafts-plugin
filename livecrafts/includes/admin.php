@@ -37,6 +37,18 @@ add_action( 'admin_post_livecrafts_access', function () {
 	if ( isset( $_POST['revoke'] ) ) livecrafts_pass_revoke( (int) $_POST['revoke'], get_current_user_id() );
 	else {
 		update_option( LIVECRAFTS_WPADMIN_OPTION, empty( $_POST['wpadmin'] ) ? '0' : '1', false );
+		// Build mode: an administrator who is here, signed in, needs no password for it.
+		$build = livecrafts_build_state();
+		if ( ! $build['constant'] ) {
+			$hours = isset( $_POST['build_hours'] ) ? (int) $_POST['build_hours'] : 0;
+			if ( $hours > 0 ) livecrafts_build_set( $hours, get_current_user_id() );
+			elseif ( $build['on'] ) livecrafts_build_off( get_current_user_id() );
+		}
+		livecrafts_motion_save( array(
+			'enabled' => ! empty( $_POST['motion'] ),
+			'level'   => isset( $_POST['motion_level'] ) ? sanitize_key( wp_unslash( $_POST['motion_level'] ) ) : 'standard',
+			'smooth'  => ! empty( $_POST['motion_smooth'] ),
+		) );
 		livecrafts_access_log( 'setting', get_current_user_id(), empty( $_POST['wpadmin'] ) ? 'wp-admin sign-in for the assistant turned off' : 'wp-admin sign-in for the assistant turned on' );
 	}
 	wp_safe_redirect( add_query_arg( 'lc', 'access', admin_url( 'options-general.php?page=livecrafts' ) ) );
@@ -90,6 +102,19 @@ function livecrafts_admin_page() {
 	$forced_off = defined( 'LIVECRAFTS_NO_LOGIN_LINKS' ) && LIVECRAFTS_NO_LOGIN_LINKS;
 	echo '<p><label><input type="checkbox" name="wpadmin" value="1"' . checked( livecrafts_login_links_on(), true, false ) . disabled( $forced_off, true, false ) . '> Let the assistant work in wp-admin</label></p>';
 	echo '<p class="description">The assistant\'s own browser signs in by itself with a one-time, 60-second link, as the user the site was connected with. No password is typed or shown to the AI. Every sign-in is in the log below.' . ( $forced_off ? ' Turned off in wp-config.php (LIVECRAFTS_NO_LOGIN_LINKS).' : '' ) . '</p>';
+	$build = livecrafts_build_state();
+	echo '<p><label>Build mode: <select name="build_hours"' . disabled( $build['constant'], true, false ) . '>';
+	echo '<option value="0"' . selected( ! $build['on'], true, false ) . '>Off</option>';
+	if ( $build['on'] && ! $build['constant'] ) echo '<option value="' . (int) max( 1, ceil( ( strtotime( $build['until'] ) - time() ) / HOUR_IN_SECONDS ) ) . '" selected>On until ' . esc_html( get_date_from_gmt( $build['until'], 'Y-m-d H:i' ) ) . '</option>';
+	foreach ( array( 24 => 'On for 24 hours', 168 => 'On for 7 days', 720 => 'On for 30 days' ) as $h => $label ) echo '<option value="' . (int) $h . '">' . esc_html( $label ) . '</option>';
+	echo '</select></label></p>';
+	echo '<p class="description">While it is on, the assistant may create a new theme and switch the site to it (building a site from scratch or a full redesign). It never writes into a theme it did not make.' . ( $build['constant'] ? ' On permanently: LIVECRAFTS_BUILD_MODE is set in wp-config.php.' : '' ) . '</p>';
+	$motion = livecrafts_motion_settings();
+	echo '<p><label><input type="checkbox" name="motion" value="1"' . checked( $motion['enabled'], true, false ) . '> Scroll animations (Livecrafts motion)</label> &nbsp; ';
+	echo '<select name="motion_level">';
+	foreach ( LIVECRAFTS_MOTION_LEVELS as $lv ) echo '<option value="' . esc_attr( $lv ) . '"' . selected( $motion['level'], $lv, false ) . '>' . esc_html( ucfirst( $lv ) ) . '</option>';
+	echo '</select> &nbsp; <label><input type="checkbox" name="motion_smooth" value="1"' . checked( $motion['smooth'], true, false ) . '> Smooth scrolling</label></p>';
+	echo '<p class="description">Elements with the classes lc-reveal, lc-stagger, lc-split-text, lc-image-reveal, lc-parallax, lc-marquee, lc-counter (and more) animate as they scroll into view. About 4 KB; visitors who ask their device for less motion see everything in place.</p>';
 	echo '<p><button class="button">Save</button></p>';
 	$passes = array_filter( array_map( 'livecrafts_pass_public', array_reverse( livecrafts_passes_all() ) ), function ( $p ) { return $p['state'] === 'active'; } );
 	echo '<h3>Deploy passes</h3>';

@@ -1,0 +1,76 @@
+/*! Livecrafts motion: scroll reveals and scroll effects by CSS class. Transform and opacity only.
+ * Nothing is hidden unless html has .lc-motion (added by a tiny script, removed again if motion.js never loads). */
+:root { --lc-dist: 28px; --lc-dur: .8s; --lc-step: .08s; --lc-ease: cubic-bezier(.2, .7, .1, 1); }
+.lc-motion-subtle { --lc-dist: 14px; --lc-dur: .6s; --lc-step: .05s; }
+.lc-motion-expressive { --lc-dist: 56px; --lc-dur: 1.1s; --lc-step: .11s; }
+
+/* reveal: one element; stagger: its children one after another */
+.lc-motion .lc-reveal, .lc-motion .lc-stagger > * {
+	opacity: 0; transform: translate3d(0, var(--lc-dist), 0);
+	transition: opacity var(--lc-dur) var(--lc-ease), transform var(--lc-dur) var(--lc-ease);
+	transition-delay: var(--lc-delay, 0s);
+}
+.lc-motion .lc-reveal[data-lc-from="down"] { transform: translate3d(0, calc(var(--lc-dist) * -1), 0); }
+.lc-motion .lc-reveal[data-lc-from="left"] { transform: translate3d(calc(var(--lc-dist) * -1.5), 0, 0); }
+.lc-motion .lc-reveal[data-lc-from="right"] { transform: translate3d(calc(var(--lc-dist) * 1.5), 0, 0); }
+.lc-motion .lc-reveal[data-lc-from="zoom"] { transform: scale(.94); }
+.lc-motion .lc-reveal[data-lc-from="fade"] { transform: none; }
+.lc-motion .lc-stagger > * { transition-delay: calc(var(--lc-i, 0) * var(--lc-step) + var(--lc-delay, 0s)); }
+.lc-motion .lc-reveal.lc-in, .lc-motion .lc-stagger.lc-in > * { opacity: 1; transform: none; }
+
+/* split text: each word rises out of its own mask */
+.lc-split-text .lc-w { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .1em; margin-bottom: -.1em; }
+.lc-split-text .lc-w > span { display: inline-block; }
+.lc-motion .lc-split-text .lc-w > span {
+	transform: translate3d(0, 110%, 0);
+	transition: transform var(--lc-dur) var(--lc-ease);
+	transition-delay: calc(var(--lc-i, 0) * .045s + var(--lc-delay, 0s));
+}
+.lc-motion .lc-split-text.lc-in .lc-w > span { transform: none; }
+
+/* image reveal: the frame opens from the bottom while the picture settles */
+.lc-image-reveal { overflow: hidden; }
+.lc-motion .lc-image-reveal { clip-path: inset(100% 0 0 0); transition: clip-path calc(var(--lc-dur) * 1.4) var(--lc-ease); transition-delay: var(--lc-delay, 0s); }
+.lc-motion .lc-image-reveal img, .lc-motion .lc-image-reveal video { transform: scale(1.15); transition: transform calc(var(--lc-dur) * 2) var(--lc-ease); }
+.lc-motion .lc-image-reveal.lc-in { clip-path: inset(0 0 0 0); }
+.lc-motion .lc-image-reveal.lc-in img, .lc-motion .lc-image-reveal.lc-in video { transform: none; }
+
+/* parallax: data-lc-speed (default .2; negative moves the other way). Scroll-driven CSS where the browser has it. */
+.lc-parallax { transform: translate3d(0, var(--lc-y, 0px), 0); will-change: transform; }
+@supports (animation-timeline: view()) {
+	.lc-motion .lc-parallax { animation: lc-parallax linear both; animation-timeline: view(); animation-range: cover; }
+	@keyframes lc-parallax {
+		from { transform: translate3d(0, calc(var(--lc-speed, .2) * 120px), 0); }
+		to { transform: translate3d(0, calc(var(--lc-speed, .2) * -120px), 0); }
+	}
+}
+
+/* scrub: --lc-p runs 0 -> 1 while the element crosses the screen; use it in your own CSS, or a preset */
+.lc-scrub-scale { transform: scale(calc(.86 + var(--lc-p, 1) * .14)); transform-origin: 50% 80%; }
+.lc-scrub-x { transform: translate3d(calc((var(--lc-p, .5) - .5) * var(--lc-shift, -24vw)), 0, 0); }
+.lc-scrub-fade { opacity: calc(.15 + var(--lc-p, 1) * .85); }
+
+/* pin: the section holds still while it plays; --lc-pin-length is how long (in scroll) it holds */
+.lc-pin { position: relative; height: var(--lc-pin-length, 260vh); }
+.lc-pin > .lc-pin-inner { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+.lc-pin-x { display: flex; width: max-content; transform: translate3d(calc(var(--lc-p, 0) * var(--lc-track, 0px) * -1), 0, 0); will-change: transform; }
+
+/* marquee: a row that runs by itself (pauses on hover) */
+.lc-marquee { overflow: hidden; white-space: nowrap; }
+.lc-marquee-track { display: inline-flex; align-items: center; gap: var(--lc-gap, 3rem); padding-right: var(--lc-gap, 3rem); animation: lc-marquee var(--lc-marquee-dur, 30s) linear infinite; }
+.lc-marquee[data-lc-direction="right"] .lc-marquee-track { animation-direction: reverse; }
+.lc-marquee:hover .lc-marquee-track { animation-play-state: paused; }
+@keyframes lc-marquee { to { transform: translate3d(-50%, 0, 0); } }
+
+/* reduced motion: everything in its place, nothing moves by itself */
+@media (prefers-reduced-motion: reduce) {
+	.lc-motion .lc-reveal, .lc-motion .lc-stagger > *, .lc-motion .lc-split-text .lc-w > span,
+	.lc-motion .lc-image-reveal, .lc-motion .lc-image-reveal img, .lc-motion .lc-image-reveal video {
+		opacity: 1 !important; transform: none !important; clip-path: none !important; transition: none !important;
+	}
+	.lc-parallax, .lc-scrub-scale, .lc-scrub-x, .lc-pin-x { transform: none !important; animation: none !important; }
+	.lc-scrub-fade { opacity: 1 !important; }
+	.lc-marquee-track { animation: none !important; }
+	.lc-pin { height: auto; }
+	.lc-pin > .lc-pin-inner { position: relative; height: auto; overflow-x: auto; }
+}
