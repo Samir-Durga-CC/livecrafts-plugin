@@ -214,9 +214,10 @@ function livecrafts_rest_deploy_check() {
 
 function livecrafts_rest_deploy( WP_REST_Request $req ) {
 	$user = get_current_user_id();
-	$ok   = livecrafts_check_deploy_password( $user, $req->get_param( 'password' ) );
-	if ( is_wp_error( $ok ) ) return $ok;
+	$auth = livecrafts_deploy_auth( $req, 'deploy' );
+	if ( is_wp_error( $auth ) ) return $auth;
 	$notes = trim( sanitize_textarea_field( (string) $req->get_param( 'notes' ) ) );
+	if ( $auth['pass'] ) $notes = trim( sprintf( '[Deployed by the Livecrafts assistant with deploy pass #%d] %s', $auth['pass'], $notes ) );
 	return livecrafts_deploy( $user, $notes, array( 'force' => (bool) $req->get_param( 'force' ), 'ids' => $req->get_param( 'ids' ) ) );
 }
 
@@ -226,8 +227,8 @@ function livecrafts_rest_releases( WP_REST_Request $req ) {
 
 function livecrafts_rest_reset( WP_REST_Request $req ) {
 	$user = get_current_user_id();
-	$ok   = livecrafts_check_deploy_password( $user, $req->get_param( 'password' ) );
-	if ( is_wp_error( $ok ) ) return $ok;
+	$auth = livecrafts_deploy_auth( $req, 'reset to release #' . (int) $req['id'] );
+	if ( is_wp_error( $auth ) ) return $auth;
 	$source = $req->get_param( 'source' ) === 'admin-panel' ? 'admin-panel' : 'widget';
 	return livecrafts_reset_to( (int) $req['id'], $user, trim( sanitize_textarea_field( (string) $req->get_param( 'notes' ) ) ), $source );
 }

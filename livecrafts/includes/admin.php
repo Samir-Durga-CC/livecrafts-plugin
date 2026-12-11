@@ -31,6 +31,18 @@ add_action( 'admin_post_livecrafts_deploy_password', function () {
 	exit;
 } );
 
+add_action( 'admin_post_livecrafts_access', function () {
+	if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Not allowed' );
+	check_admin_referer( 'livecrafts_access' );
+	if ( isset( $_POST['revoke'] ) ) livecrafts_pass_revoke( (int) $_POST['revoke'], get_current_user_id() );
+	else {
+		update_option( LIVECRAFTS_WPADMIN_OPTION, empty( $_POST['wpadmin'] ) ? '0' : '1', false );
+		livecrafts_access_log( 'setting', get_current_user_id(), empty( $_POST['wpadmin'] ) ? 'wp-admin sign-in for the assistant turned off' : 'wp-admin sign-in for the assistant turned on' );
+	}
+	wp_safe_redirect( add_query_arg( 'lc', 'access', admin_url( 'options-general.php?page=livecrafts' ) ) );
+	exit;
+} );
+
 add_action( 'admin_post_livecrafts_legacy_remove', function () {
 	if ( ! current_user_can( 'manage_options' ) ) wp_die( 'Not allowed' );
 	check_admin_referer( 'livecrafts_legacy_remove' );
@@ -48,6 +60,7 @@ function livecrafts_admin_page() {
 		'weak'     => array( 'error', 'The deploy password needs at least 8 characters. Nothing was changed.' ),
 		'legacy'   => array( 'success', 'The old overlay was removed.' ),
 		'channel'  => array( 'success', 'Update channel saved.' ),
+		'access'   => array( 'success', 'Assistant access saved.' ),
 	);
 	$lc = isset( $_GET['lc'] ) ? sanitize_key( $_GET['lc'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification -- display only
 	echo '<div class="wrap"><h1>Livecrafts</h1>';
@@ -68,6 +81,37 @@ function livecrafts_admin_page() {
 	if ( livecrafts_has_deploy_password() ) echo ' &nbsp; <button class="button" name="remove" value="1">Remove it (use WordPress passwords)</button>';
 	echo '</p></form>';
 	echo '<p class="description">Who may deploy: users with the <code>livecrafts_deploy</code> capability (administrators by default). Who may edit drafts: <code>livecrafts_edit</code> (administrators and editors).</p>';
+
+	// ---- what the assistant may do without a password each time (access.php)
+	echo '<h2 style="margin-top:32px">Assistant access</h2>';
+	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+	wp_nonce_field( 'livecrafts_access' );
+	echo '<input type="hidden" name="action" value="livecrafts_access">';
+	$forced_off = defined( 'LIVECRAFTS_NO_LOGIN_LINKS' ) && LIVECRAFTS_NO_LOGIN_LINKS;
+	echo '<p><label><input type="checkbox" name="wpadmin" value="1"' . checked( livecrafts_login_links_on(), true, false ) . disabled( $forced_off, true, false ) . '> Let the assistant work in wp-admin</label></p>';
+	echo '<p class="description">The assistant\'s own browser signs in by itself with a one-time, 60-second link, as the user the site was connected with. No password is typed or shown to the AI. Every sign-in is in the log below.' . ( $forced_off ? ' Turned off in wp-config.php (LIVECRAFTS_NO_LOGIN_LINKS).' : '' ) . '</p>';
+	echo '<p><button class="button">Save</button></p>';
+	$passes = array_filter( array_map( 'livecrafts_pass_public', array_reverse( livecrafts_passes_all() ) ), function ( $p ) { return $p['state'] === 'active'; } );
+	echo '<h3>Deploy passes</h3>';
+	if ( ! $passes ) echo '<p>None. A person can give the assistant one in the Livecrafts Deploy dialog: it may then deploy and roll back by itself until tonight or for 7 days.</p>';
+	else {
+		echo '<table class="widefat striped"><thead><tr><th>Pass</th><th>For</th><th>Ends</th><th>Used</th><th></th></tr></thead><tbody>';
+		foreach ( $passes as $p ) {
+			echo '<tr><td>#' . (int) $p['id'] . '</td><td>' . esc_html( $p['user'] ) . '</td><td>' . esc_html( get_date_from_gmt( $p['expires'], 'Y-m-d H:i' ) ) . '</td><td>' . (int) $p['uses'] . '×</td>';
+			echo '<td><button class="button" name="revoke" value="' . (int) $p['id'] . '">Revoke</button></td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+	echo '</form>';
+	$log = array_slice( (array) get_option( LIVECRAFTS_ACCESS_LOG, array() ), 0, 15 );
+	if ( $log ) {
+		echo '<h3>Access log</h3><table class="widefat striped"><thead><tr><th>When</th><th>What</th><th>Who</th></tr></thead><tbody>';
+		foreach ( $log as $e ) {
+			$u = get_userdata( (int) $e['user'] );
+			echo '<tr><td>' . esc_html( get_date_from_gmt( $e['at'], 'Y-m-d H:i' ) ) . '</td><td>' . esc_html( $e['detail'] ) . '</td><td>' . esc_html( $u ? $u->display_name : '' ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
 
 	// ---- old overlay
 	$report = livecrafts_migration_report();

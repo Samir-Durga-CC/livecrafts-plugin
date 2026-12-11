@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Livecrafts
  * Description: Edit your live site with an AI assistant or by clicking on the page. Every change is saved as a draft that only editors see; visitors see it after you deploy. Edits go into the real source (Elementor, blocks, ACF, Additional CSS) and every change can be reverted.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Update URI: https://project-in-progress.com/updates/livecrafts
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -12,13 +12,14 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'LIVECRAFTS_VERSION', '1.3.0' );
+define( 'LIVECRAFTS_VERSION', '1.4.0' );
 define( 'LIVECRAFTS_FILE', __FILE__ );
 define( 'LIVECRAFTS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LIVECRAFTS_URL', plugin_dir_url( __FILE__ ) );
 
 require_once LIVECRAFTS_DIR . 'includes/schema.php';
 require_once LIVECRAFTS_DIR . 'includes/auth.php';
+require_once LIVECRAFTS_DIR . 'includes/access.php';
 require_once LIVECRAFTS_DIR . 'includes/ledger.php';
 require_once LIVECRAFTS_DIR . 'includes/snapshots.php';
 require_once LIVECRAFTS_DIR . 'includes/targets.php';
