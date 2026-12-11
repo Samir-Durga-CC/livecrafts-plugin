@@ -14,8 +14,11 @@ function is_wp_error( $x ) { return $x instanceof WP_Error; }
 class WP_REST_Request implements ArrayAccess {
 	public $p; function __construct( $p = array() ) { $this->p = $p; }
 	function get_param( $k ) { return isset( $this->p[ $k ] ) ? $this->p[ $k ] : null; }
-	function offsetExists( $k ): bool { return isset( $this->p[ $k ] ); } function offsetGet( $k ): mixed { return $this->p[ $k ]; }
-	function offsetSet( $k, $v ): void { $this->p[ $k ] = $v; } function offsetUnset( $k ): void { unset( $this->p[ $k ] ); }
+	// No return types: the CI runs PHP 7.4 and 8.3.
+	#[\ReturnTypeWillChange] function offsetExists( $k ) { return isset( $this->p[ $k ] ); }
+	#[\ReturnTypeWillChange] function offsetGet( $k ) { return $this->p[ $k ]; }
+	#[\ReturnTypeWillChange] function offsetSet( $k, $v ) { $this->p[ $k ] = $v; }
+	#[\ReturnTypeWillChange] function offsetUnset( $k ) { unset( $this->p[ $k ] ); }
 }
 $GLOBALS['opts'] = array(); $GLOBALS['trans'] = array(); $GLOBALS['me'] = 7; $GLOBALS['cookie'] = 0;
 $GLOBALS['opts']['livecrafts_wpadmin_links'] = '1';
